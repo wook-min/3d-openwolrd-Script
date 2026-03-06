@@ -9,7 +9,7 @@ using UnityEngine.InputSystem;
 public class PCMoveComponent : MonoBehaviour
 {
     [Header("허브")]
-    [SerializeField] PlayerComponent hub; // PCHub 로 넣기
+    [SerializeField] PlayerComponent hub;
 
     [Header("무브 블렌더 thredshold")]
     [SerializeField] float walkTh = 0.5f;
@@ -27,12 +27,13 @@ public class PCMoveComponent : MonoBehaviour
     [SerializeField] float normalRotSpeed = 120f;
     [SerializeField] float lockOnRotSpeed = 720f;
 
+    public Vector3 MoveDir => moveDir;
+
     Transform cameraObject;
     Vector3 moveDir;
 
     float walkSpeed = 0f;
     float runSpeed = 0f;
-    float rotateSpeed = 0f;
 
     float currentSpeed;
     GameObject player;
@@ -67,7 +68,6 @@ public class PCMoveComponent : MonoBehaviour
         player = hub.Owner;
         walkSpeed = hub.Stat.WalkSpeed;
         runSpeed = hub.Stat.RunSpeed;
-        rotateSpeed = hub.Stat.RotateSpeed;
         currentSpeed = 0f;
     }
 
@@ -122,6 +122,12 @@ public class PCMoveComponent : MonoBehaviour
 
         if (hasInput)
             targetSpeed = hub.IsSprint ? runSpeed : walkSpeed;
+        else
+        {
+            norVel = 0f;
+            horVel = 0f;
+            verVel = 0f;
+        }
 
         currentSpeed = Mathf.Lerp(currentSpeed, targetSpeed, 10f * Time.deltaTime);
     }
@@ -147,32 +153,43 @@ public class PCMoveComponent : MonoBehaviour
         float targetValue = 0f;
 
         if (hasInput)
-            targetValue = hub.IsSprint ? 1f : 0.5f;
+            targetValue = hub.IsSprint ? magnitude * 1f : magnitude * 0.5f;
 
 
         float smoothTime = magnitude > 0.001f ? accelTime : decelTime;
 
-        norMoveBlend = Mathf.SmoothDamp(
-            norMoveBlend,
-            targetValue,
-            ref norVel,
-            smoothTime);
+        if (!hub.IsLockOn)
+        {
+            horMoveBlend = 0f;
+            verMoveBlend = 0f;
 
-        horMoveBlend = Mathf.SmoothDamp(
-            horMoveBlend,
-            targetValue,
-            ref horVel,
-            smoothTime);
+            norMoveBlend = Mathf.SmoothDamp(
+                 norMoveBlend,
+                 targetValue,
+                 ref norVel,
+                 smoothTime);
 
-        verMoveBlend = Mathf.SmoothDamp(
-            verMoveBlend,
-            targetValue,
-            ref verVel,
-            smoothTime);
+            horMoveBlend = Mathf.SmoothDamp(
+                horMoveBlend,
+                dir.x * targetValue,
+                ref horVel,
+                smoothTime);
 
+            hub.Animator.SetMoveBlend(norMoveBlend);
+        }
+        else
+        {
+            norMoveBlend = 0f;
 
-        hub.Animator.SetMoveBlend(norMoveBlend);
-        hub.Animator.SetMoveBlend(horMoveBlend, verMoveBlend);
+            verMoveBlend = Mathf.SmoothDamp(
+              verMoveBlend,
+              dir.y * targetValue,
+              ref verVel,
+              smoothTime);
+
+            hub.Animator.SetMoveBlend(horMoveBlend, verMoveBlend);
+        }
+
         hub.Animator.SetIsMove(hasInput);
 
     }
@@ -180,8 +197,27 @@ public class PCMoveComponent : MonoBehaviour
     {
         if (!hub.IsLockOn && inputDir.sqrMagnitude > 0.0001f)
         {
-            bool justStartMove = inputDir.sqrMagnitude > 0.001f &&
-                prevInputDir.sqrMagnitude <= 0.001f;
+            Vector3 camForward = cameraObject.forward;
+            Vector3 camRight = cameraObject.right;
+
+            camForward.y = 0f;
+            camRight.y = 0f;
+
+            camForward.Normalize();
+            camRight.Normalize();
+
+            moveDir = camForward * inputDir.y + camRight * inputDir.x;
+
+            if (moveDir.sqrMagnitude > 0.001f)
+            {
+                Quaternion targetRot = Quaternion.LookRotation(moveDir);
+
+                hub.transform.rotation = Quaternion.RotateTowards(
+                    hub.transform.rotation,
+                    targetRot,
+                    normalRotSpeed * Time.deltaTime);
+            }
+
             
         }
 
@@ -190,11 +226,17 @@ public class PCMoveComponent : MonoBehaviour
             Vector3 lookDir = hub.Target.LockPoint.transform.position - hub.transform.position;
             lookDir.y = 0f;
 
+            moveDir = hub.transform.forward * inputDir.y
+                + hub.transform.right * inputDir.x;
+
             Quaternion targetRot = Quaternion.LookRotation(lookDir);
             hub.transform.rotation = Quaternion.RotateTowards(
                 hub.transform.rotation, targetRot, lockOnRotSpeed * Time.deltaTime);
 
         }
+
+        if (inputDir.sqrMagnitude <= 0.0001f)
+            moveDir = Vector3.zero;
     }
 
     #endregion
