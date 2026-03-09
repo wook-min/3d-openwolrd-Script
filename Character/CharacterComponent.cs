@@ -68,7 +68,7 @@ public abstract class CharacterComponent : MonoBehaviour,
     public bool IsMoveable { get; private set; } = true;
     public void Move(Vector3 dir)
     {
-        MoveInput += dir;
+        MoveInput = dir;
     }
 
     // IMove 용 하부 세팅 함수

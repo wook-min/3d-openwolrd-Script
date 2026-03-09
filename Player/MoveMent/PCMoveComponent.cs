@@ -11,47 +11,19 @@ public class PCMoveComponent : MonoBehaviour
     [Header("허브")]
     [SerializeField] PlayerComponent hub;
 
-    [Header("무브 블렌더 thredshold")]
-    [SerializeField] float walkTh = 0.5f;
-    [SerializeField] float runTh = 1f;
-
-    [Header("가감속 댐퍼")]
-    [SerializeField] float accelTime = 0.08f;
-    [SerializeField] float decelTime = 0.15f;
-
-    [Header("걷기 달리기 애니 이동거리")]
-    [SerializeField] float walkDistance = 2f;
-    [SerializeField] float runDistance = 4f;
-
     [Header("회전 속도")]
-    [SerializeField] float normalRotSpeed = 120f;
-    [SerializeField] float lockOnRotSpeed = 720f;
+    [SerializeField] float rotateSpeed = 360f;
+
+    [Header("턴 각도")]
+    [SerializeField] float turn90Angle = 80f;
+    [SerializeField] float turn180Angle = 140f;
 
     public Vector3 MoveDir => moveDir;
 
     Transform cameraObject;
     Vector3 moveDir;
 
-    float walkSpeed = 0f;
-    float runSpeed = 0f;
-
-    float currentSpeed;
-    GameObject player;
-
-    float currentIntensity;
-    float intensityVel;
-
-    float prevTime = 0f;
-
-    float norMoveBlend = 0f;
-    float horMoveBlend = 0f;
-    float verMoveBlend = 0f;
-
-    float norVel;
-    float horVel;
-    float verVel;
-
-    Vector2 prevInputDir;
+    bool isTurning = false;
 
     #region 생명주기
     private void Awake()
@@ -65,180 +37,111 @@ public class PCMoveComponent : MonoBehaviour
     private void Start()
     {
         cameraObject = Camera.main.transform;
-        player = hub.Owner;
-        walkSpeed = hub.Stat.WalkSpeed;
-        runSpeed = hub.Stat.RunSpeed;
-        currentSpeed = 0f;
     }
 
     private void Update()
     {
         if (!hub.IsMoveable) return;
+        if (isTurning) return;
 
-        UpdateIntensity(hub.MoveInput);
-        UpdateSpeed(hub.MoveInput);
-        UpdateMoveInput(hub.MoveInput);
+        Vector2 input = hub.MoveInput;
+
+        if (input.sqrMagnitude < 0.001f)
+        {
+            hub.Animator.SetIsMove(false);
+            moveDir = Vector3.zero;
+            return;
+        }
+
+        moveDir = GetCameraRelativeDir(input);
+
+        HandleTurn(moveDir);
+        SetAni(input);
     }
 
     private void OnAnimatorMove()
     {
         if (!hub.IsMoveable) return;
+        if (isTurning) return;
 
         Transform trs = hub.transform;
-
         Vector3 delta = hub.Animator.Raw.deltaPosition;
-        Vector3 nextPos = trs.position + new Vector3(delta.x, 0f, delta.z);
 
-        nextPos.y = hub.Agent.nextPosition.y;
-
-        trs.position = nextPos;
-
-        hub.Agent.nextPosition = trs.position;
+        hub.Agent.Move(delta);
+        trs.position = hub.Agent.nextPosition;
     }
 
     #endregion
 
-    #region 움직임 관련
-
-    private void UpdateIntensity(Vector2 inputDir)
+    Vector3 GetCameraRelativeDir(Vector2 input)
     {
-        float targetIntensity = 0f;
+        Vector3 forward = cameraObject.forward;
+        Vector3 right = cameraObject.right;
 
-        if (inputDir.sqrMagnitude > 0.0001f)
-            targetIntensity = hub.IsSprint ? runTh : walkTh;
+        forward.y = 0;
+        right.y = 0;
 
-        float smoothTime = targetIntensity > currentIntensity ?
-            accelTime : decelTime;
+        forward.Normalize();
+        right.Normalize();
 
-        currentIntensity = Mathf.SmoothDamp(
-            currentIntensity, targetIntensity, ref intensityVel, smoothTime);
+        return (forward * input.y + right * input.x).normalized;
     }
 
-    private void UpdateSpeed(Vector2 inputDir)
+    void HandleTurn(Vector3 dir)
     {
-        bool hasInput = inputDir.sqrMagnitude > 0.0001f;
+        float angle = Vector3.SignedAngle(hub.transform.forward, dir, Vector3.up);
+        float abs = Mathf.Abs(angle);
 
-        float targetSpeed = 0f;
-
-        if (hasInput)
-            targetSpeed = hub.IsSprint ? runSpeed : walkSpeed;
-        else
+        if (hub.IsSprint)
         {
-            norVel = 0f;
-            horVel = 0f;
-            verVel = 0f;
-        }
-
-        currentSpeed = Mathf.Lerp(currentSpeed, targetSpeed, 10f * Time.deltaTime);
-    }
-
-    private void UpdateMoveInput(Vector2 inputDir)
-    {
-        if (!hub.IsMoveable) return;
-
-        SetPara(inputDir);
-        rotateHandle(inputDir);
-    }
-
-    private void SetPara(Vector2 inputDir)
-    {
-        Vector2 dir = inputDir;
-
-        if (dir.sqrMagnitude > 1f)
-            dir.Normalize();
-
-        bool hasInput = inputDir.sqrMagnitude > 0.001f;
-
-        float magnitude = Mathf.Clamp01(inputDir.magnitude);
-        float targetValue = 0f;
-
-        if (hasInput)
-            targetValue = hub.IsSprint ? magnitude * 1f : magnitude * 0.5f;
-
-
-        float smoothTime = magnitude > 0.001f ? accelTime : decelTime;
-
-        if (!hub.IsLockOn)
-        {
-            horMoveBlend = 0f;
-            verMoveBlend = 0f;
-
-            norMoveBlend = Mathf.SmoothDamp(
-                 norMoveBlend,
-                 targetValue,
-                 ref norVel,
-                 smoothTime);
-
-            horMoveBlend = Mathf.SmoothDamp(
-                horMoveBlend,
-                dir.x * targetValue,
-                ref horVel,
-                smoothTime);
-
-            hub.Animator.SetMoveBlend(norMoveBlend);
-        }
-        else
-        {
-            norMoveBlend = 0f;
-
-            verMoveBlend = Mathf.SmoothDamp(
-              verMoveBlend,
-              dir.y * targetValue,
-              ref verVel,
-              smoothTime);
-
-            hub.Animator.SetMoveBlend(horMoveBlend, verMoveBlend);
-        }
-
-        hub.Animator.SetIsMove(hasInput);
-
-    }
-    private void rotateHandle(Vector2 inputDir)
-    {
-        if (!hub.IsLockOn && inputDir.sqrMagnitude > 0.0001f)
-        {
-            Vector3 camForward = cameraObject.forward;
-            Vector3 camRight = cameraObject.right;
-
-            camForward.y = 0f;
-            camRight.y = 0f;
-
-            camForward.Normalize();
-            camRight.Normalize();
-
-            moveDir = camForward * inputDir.y + camRight * inputDir.x;
-
-            if (moveDir.sqrMagnitude > 0.001f)
+            if (abs > turn180Angle)
             {
-                Quaternion targetRot = Quaternion.LookRotation(moveDir);
-
-                hub.transform.rotation = Quaternion.RotateTowards(
-                    hub.transform.rotation,
-                    targetRot,
-                    normalRotSpeed * Time.deltaTime);
+                if (angle > 0)
+                    hub.Animator.SetTurnBackR();
+                else
+                    hub.Animator.SetTurnBackL();
+                    return;
             }
-
-            
+            else if (abs > turn90Angle)
+            {
+                if (angle > 0)
+                    hub.Animator.SetTurnRight();
+                else
+                    hub.Animator.SetTurnLeft();
+                return;
+            }
         }
 
-        if (hub.IsLockOn && hub.Target != null)
+        Quaternion target = Quaternion.LookRotation(dir);
+
+        if (angle > 60f)
         {
-            Vector3 lookDir = hub.Target.LockPoint.transform.position - hub.transform.position;
-            lookDir.y = 0f;
+            isTurning = true;
 
-            moveDir = hub.transform.forward * inputDir.y
-                + hub.transform.right * inputDir.x;
-
-            Quaternion targetRot = Quaternion.LookRotation(lookDir);
             hub.transform.rotation = Quaternion.RotateTowards(
-                hub.transform.rotation, targetRot, lockOnRotSpeed * Time.deltaTime);
+                hub.transform.rotation,
+                target,
+                rotateSpeed * 2f * Time.deltaTime);
+        }
+        else
+        {
+            isTurning = false;
 
+            hub.transform.rotation = Quaternion.RotateTowards(
+                hub.transform.rotation,
+                target,
+                rotateSpeed * Time.deltaTime);
         }
 
-        if (inputDir.sqrMagnitude <= 0.0001f)
-            moveDir = Vector3.zero;
     }
 
-    #endregion
+    void SetAni(Vector2 input)
+    {
+        float magnitude = Mathf.Clamp01(input.magnitude);
 
+        float moveValue = hub.IsSprint ? magnitude : magnitude * 0.5f;
+
+        hub.Animator.SetMoveBlend(moveValue);
+        hub.Animator.SetIsMove(true);
+    }
 }

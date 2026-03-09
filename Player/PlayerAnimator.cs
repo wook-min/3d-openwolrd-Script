@@ -28,6 +28,18 @@ public class PlayerAnimator : AnimatorComponent
     public void SetIsLockOn(bool value)
         => animator.SetBool(IsLockOn, value);
 
+    public void SetTurnRight()
+        => animator.SetTrigger("TurnRight");
+
+    public void SetTurnLeft()
+    => animator.SetTrigger("TurnLeft");
+
+    public void SetTurnBackR()
+    => animator.SetTrigger("TurnBackR");
+
+    public void SetTurnBackL()
+        => animator.SetTrigger("TurnBackL");
+
 
     public void SetMoveBlend(float h, float v)
     {
